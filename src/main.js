@@ -109,6 +109,31 @@
       );
   };
 
+  // Some players attach a source only once their own play control is used. play()
+  // before that never settles, yet flips `paused` to false, so the video sits in
+  // "waiting" and looks as if it were already playing. Only the page can start
+  // such a video.
+  const awaitsPageSource = (video) =>
+    video.networkState === HTMLMediaElement.NETWORK_EMPTY
+    || video.networkState === HTMLMediaElement.NETWORK_NO_SOURCE;
+
+  // The full press sequence, because players differ in which part they act on.
+  // Whatever covers the video may belong to the page rather than the player (a
+  // consent dialog, say), and that must not be clicked on the user's behalf.
+  const pressPlayer = (video) => {
+    const r = video.getBoundingClientRect();
+    const at = { clientX: r.left + r.width / 2, clientY: r.top + r.height / 2 };
+    const hit = document.elementFromPoint(at.clientX, at.clientY);
+    const target = hit && VC.presentation.playerOf(video).contains(hit) ? hit : video;
+    const init = { bubbles: true, cancelable: true, composed: true, view: window, ...at };
+    const pointer = { ...init, pointerId: 1, pointerType: 'mouse', isPrimary: true };
+    target.dispatchEvent(new PointerEvent('pointerdown', { ...pointer, buttons: 1 }));
+    target.dispatchEvent(new MouseEvent('mousedown', { ...init, buttons: 1 }));
+    target.dispatchEvent(new PointerEvent('pointerup', pointer));
+    target.dispatchEvent(new MouseEvent('mouseup', init));
+    target.dispatchEvent(new MouseEvent('click', init));
+  };
+
   const performAction = (action, video) => {
     const step = VC.settings.read().seekSeconds;
     if (action === 'forward') {
@@ -129,7 +154,9 @@
     } else if (action === 'pip') {
       togglePip(video);
     } else if (action === 'playPause') {
-      if (video.paused || video.ended) {
+      if (awaitsPageSource(video)) {
+        pressPlayer(video);
+      } else if (video.paused || video.ended) {
         const p = video.play();
         if (p && typeof p.then === 'function') {
           p.then(() => VC.toast.showToast('▶️ Play')).catch(() => VC.toast.showToast('⚠️ Play blocked'));

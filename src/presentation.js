@@ -311,5 +311,6 @@
     leaveTheater: () => apply({ theater: false }),
     isTheaterActive: () => effects.theater,
     tryAutoTheater,
+    playerOf: pickPlayerContainer,
   };
 })();
